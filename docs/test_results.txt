@@ -1,0 +1,22 @@
+test_csv_excel_injection_guard (test_exports.ExportTest.test_csv_excel_injection_guard) ... ok
+test_pdf (test_exports.ExportTest.test_pdf) ... ok
+test_xlsx_literal_strings_and_numbers (test_exports.ExportTest.test_xlsx_literal_strings_and_numbers) ... ok
+test_access_control (test_model.ModelTest.test_access_control) ... ok
+test_all_plantuml_classes_implemented (test_model.ModelTest.test_all_plantuml_classes_implemented) ... ok
+test_appliances_and_persistence (test_model.ModelTest.test_appliances_and_persistence) ... ok
+test_average_and_previous_period (test_model.ModelTest.test_average_and_previous_period) ... ok
+test_baseline_cost_and_report (test_model.ModelTest.test_baseline_cost_and_report) ... ok
+test_credentials_and_hash (test_model.ModelTest.test_credentials_and_hash) ... ok
+test_limit_and_observer (test_model.ModelTest.test_limit_and_observer) ... ok
+test_number_boundaries (test_model.ModelTest.test_number_boundaries) ... ok
+test_requests_duplicate_reject_and_inactive (test_model.ModelTest.test_requests_duplicate_reject_and_inactive) ... ok
+test_spike_against_historical_rate (test_model.ModelTest.test_spike_against_historical_rate) ... ok
+test_tariff_history_not_repriced (test_model.ModelTest.test_tariff_history_not_repriced) ... ok
+test_validation (test_model.ModelTest.test_validation) ... ok
+test_water_gas_and_tariff_absence (test_model.ModelTest.test_water_gas_and_tariff_absence) ... ok
+test_zero_history_uses_last_nonzero_interval (test_model.ModelTest.test_zero_history_uses_last_nonzero_interval) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 23.359s
+
+OK
