@@ -8,11 +8,62 @@ from pathlib import Path
 from energy_accounting.bootstrap import Application
 from energy_accounting.domain import (Appliance, DomainError, EnergyType, MeterReading, Resident, Role, Tariff, User, number)
 from energy_accounting.ports import IObserver
+from energy_accounting.use_cases import previous_period_start
 
 
 class Capture(IObserver):
     def __init__(self): self.messages = []
     def update(self, message, userId): self.messages.append((message, userId))
+
+
+class CalendarTest(unittest.TestCase):
+    def test_comparison_uses_full_previous_calendar_period(self):
+        for start, end, expected in (
+            (datetime(2026, 3, 1), datetime(2026, 4, 1), datetime(2026, 2, 1)),
+            (datetime(2024, 1, 1), datetime(2025, 1, 1), datetime(2023, 1, 1)),
+            (datetime(2026, 3, 9), datetime(2026, 3, 16), datetime(2026, 3, 2)),
+        ):
+            self.assertEqual(previous_period_start(start, end), expected)
+
+
+class ModelContractTest(unittest.TestCase):
+    def test_plantuml_types_and_members(self):
+        import re
+
+        from energy_accounting import domain, ports, storage, use_cases
+        from web import controller, views
+
+        source = (Path(__file__).resolve().parents[1] / 'docs/source/base_model.puml').read_text(encoding='utf-8')
+        modules = (domain, ports, storage, use_cases, controller, views)
+        classes = {}
+        current = None
+        for line in source.splitlines():
+            declaration = re.match(r'^\s*(?:abstract class|class|interface|enum)\s+(\w+)', line)
+            if declaration:
+                current = declaration[1]
+                classes[current] = ([], [])
+            elif line.strip() == '}':
+                current = None
+            elif current:
+                method = re.search(r'\+\s*(\w+)\(', line)
+                field = re.match(r'^\s*[#-]?\s*(\w+)\s*:', line)
+                if method:
+                    classes[current][0].append(method[1])
+                elif field:
+                    classes[current][1].append(field[1])
+
+        self.assertEqual(len(classes), 33)
+        self.assertEqual(sum(len(methods) for methods, _ in classes.values()), 42)
+        self.assertEqual(sum(len(fields) for _, fields in classes.values()), 51)
+        for name, (methods, fields) in classes.items():
+            with self.subTest(type=name):
+                cls = next((getattr(module, name) for module in modules if hasattr(module, name)), None)
+                self.assertTrue(inspect.isclass(cls), name)
+                for method in methods:
+                    self.assertTrue(callable(getattr(cls, method, None)), f'{name}.{method}')
+                declaration = inspect.getsource(cls)
+                for field in fields:
+                    self.assertRegex(declaration, rf'\b{field}\b', f'{name}.{field}')
 
 
 class ModelTest(unittest.TestCase):
@@ -171,16 +222,6 @@ class ModelTest(unittest.TestCase):
         for s in ['NaN', 'Infinity', '-1', '', 'text', '0.0000001']:
             with self.subTest(value=s):
                 with self.assertRaises(DomainError): number(s)
-
-    def test_all_plantuml_classes_implemented(self):
-        import re
-        from energy_accounting import domain, ports, storage, use_cases
-        source = Path('docs/source/base_model.puml').read_text()
-        names = re.findall(r'(?:abstract class|class|interface|enum)\s+(\w+)', source)
-        implemented = {name for module in (domain, ports, storage, use_cases)
-                       for name, value in vars(module).items() if inspect.isclass(value)}
-        # UI classes are checked separately by the UI smoke test.
-        self.assertEqual(set(names)-implemented, {'UIController', 'DashboardPresenter'})
 
     def test_average_and_previous_period(self):
         self.add(0, 0, datetime(2026, 9, 30))

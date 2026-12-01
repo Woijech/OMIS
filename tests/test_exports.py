@@ -35,6 +35,15 @@ class ExportTest(unittest.TestCase):
             self.assertFalse(tree.findall('.//s:f',ns))
             self.assertEqual(tree.find('.//s:c[@r="B2"]/s:is/s:t',ns).text,'=SUM(A1:A2)<тест>')
             self.assertEqual(tree.find('.//s:c[@r="F2"]/s:v',ns).text,'2.40')
+            summary = ET.fromstring(z.read('xl/worksheets/sheet2.xml'))
+            self.assertEqual(summary.find('.//s:c[@r="F3"]/s:v',ns).text,'2.40')
+
+    def test_admin_export_omits_meter_serials(self):
+        path = self.path/'admin.csv'
+        export_report(path, [self.report], Meters(), anonymized=True)
+        content = path.read_text(encoding='utf-8-sig')
+        self.assertNotIn('SUM(', content)
+        self.assertIn('2026-11-10;;Электричество;10;5;2.40',content)
 
     def test_csv_excel_injection_guard(self):
         path = self.path/'test.csv'

@@ -5,3 +5,13 @@ data/
 *.sqlite3*
 exports/
 .pytest_cache/
+.agents/
+.codex/
+.aws/
+.env
+.env.*
+!.env.example
+.playwright-cli/
+*.log
+.~lock.*#
+.xdp-*

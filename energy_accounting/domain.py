@@ -137,6 +137,7 @@ class Report:
     totalCost: Decimal = Decimal(0)
     rows: list[dict] = field(default_factory=list)
     note: str = 'Пиковые часы нельзя определить по накопительным показаниям без почасовой телеметрии.'
+    previousTotal: Decimal = Decimal(0)
 
 
 @dataclass

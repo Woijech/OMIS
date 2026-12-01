@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from .domain import (ConsumptionLimit, DomainError, EnergyType, Meter, Report,
@@ -14,6 +14,18 @@ def month_range(at):
     start = at.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
     return start, end
+
+
+def previous_period_start(start, end):
+    if start.year < 9999 or start.month < 12:
+        month_start, month_end = month_range(start)
+    else:
+        month_start, month_end = None, None
+    if start == month_start and end == month_end:
+        return (start - timedelta(days=1)).replace(day=1) if start.year > 1 or start.month > 1 else datetime.min
+    if start.month == start.day == end.month == end.day == 1 and end.year == start.year + 1:
+        return start.replace(year=start.year - 1) if start.year > 1 else datetime.min
+    return start - min(end - start, start - datetime.min)
 
 
 class Session:
@@ -83,8 +95,8 @@ class AuthUseCase:
         if not isinstance(user, Resident) or user.id:
             raise DomainError('Самостоятельно можно зарегистрировать только нового жильца.')
         self.validateCredentials(user, password)
-        if not user.apartmentNumber.strip():
-            raise DomainError('Введите номер квартиры.', ('apartmentNumber',))
+        if not user.apartmentNumber.strip() or len(user.apartmentNumber.strip()) > 30:
+            raise DomainError('Введите номер квартиры длиной до 30 символов.', ('apartmentNumber',))
         user.fullName = user.fullName.strip()
         user.email = user.email.strip().lower()
         user.apartmentNumber = user.apartmentNumber.strip()
@@ -111,10 +123,11 @@ class AuthUseCase:
 
 
 class EnergyAccountingUseCase:
-    def __init__(self, readingRepo, tariffRepo, strategies, notifier, meterRepo, limitRepo, session, clock=datetime.now):
+    def __init__(self, readingRepo, tariffRepo, strategies, notifier, meterRepo, limitRepo, session, clock=datetime.now, paymentRepo=None):
         self.readingRepo, self.tariffRepo = readingRepo, tariffRepo
         self.strategies, self.notifier = strategies, notifier
         self.meterRepo, self.limitRepo, self.session, self.clock = meterRepo, limitRepo, session, clock
+        self.paymentRepo = paymentRepo
 
     def addReading(self, meterId, reading):
         meter = self.meterRepo.findById(meterId)
@@ -202,6 +215,15 @@ class EnergyAccountingUseCase:
         self.limitRepo.save(ConsumptionLimit(0, user.id, number(value, 'monthlyLimitValue', True), energyType))
         self.checkLimitAndNotify(user.id)
 
+    def recordPayment(self, amount, paidOn):
+        user = self.session.require(Role.RESIDENT)
+        amount = number(amount, 'amount', True)
+        if amount != amount.quantize(Decimal('.01')):
+            raise DomainError('Укажите сумму с точностью до копейки.', ('amount',))
+        if not isinstance(paidOn, date) or isinstance(paidOn, datetime) or paidOn > self.clock().date():
+            raise DomainError('Укажите дату платежа, которая уже наступила.', ('paidOn',))
+        self.paymentRepo.save(user.id, amount, paidOn)
+
 
 class ApplianceUseCase:
     def __init__(self, applianceRepo, session):
@@ -209,10 +231,7 @@ class ApplianceUseCase:
 
     def addAppliance(self, a):
         self.session.require(Role.RESIDENT, a.residentId)
-        if not a.name.strip() or len(a.name) > 150:
-            raise DomainError('Введите название прибора длиной до 150 символов.', ('name',))
-        a.name = a.name.strip()
-        a.powerWatts = number(a.powerWatts, 'powerWatts', True)
+        a.name, a.powerWatts = self.applianceDetails(a.name, a.powerWatts)
         if a.energyType != EnergyType.ELECTRICITY:
             raise DomainError('Мощность в ваттах применима только к электроприборам.')
         return self.applianceRepo.save(a)
@@ -227,6 +246,24 @@ class ApplianceUseCase:
         if not self.applianceRepo.delete(id, user.id):
             raise DomainError('Прибор не найден в вашей квартире.')
 
+    @staticmethod
+    def applianceDetails(name, power):
+        name = name.strip()
+        if not name or len(name) > 150:
+            raise DomainError('Введите название прибора длиной до 150 символов.', ('name',))
+        return name, number(power, 'powerWatts', True)
+
+    def saveCatalogItem(self, id, name, power):
+        self.session.require(Role.ADMINISTRATOR)
+        name, power = self.applianceDetails(name, power)
+        if not self.applianceRepo.saveCatalogItem(id, name, power):
+            raise DomainError('Прибор не найден в справочнике.')
+
+    def removeCatalogItem(self, id):
+        self.session.require(Role.ADMINISTRATOR)
+        if not self.applianceRepo.deleteCatalogItem(id):
+            raise DomainError('Прибор не найден в справочнике.')
+
 
 class AnalyticsUseCase:
     def __init__(self, readingRepo, meterRepo, session):
@@ -240,16 +277,15 @@ class AnalyticsUseCase:
         if start.tzinfo or end.tzinfo or start >= end:
             raise DomainError('Начало периода должно быть раньше конца.', ('start', 'end'))
         rows = self.readingRepo.intervals(meterId, start, end)
-        duration = end-start
-        previous_start = datetime.min if duration > start-datetime.min else start-duration
-        previous = self.readingRepo.intervals(meterId, previous_start, start)
+        previous = self.readingRepo.intervals(meterId, previous_period_start(start, end), start)
         day = sum((r['day'] for r in rows), Decimal(0))
         night = sum((r['night'] for r in rows), Decimal(0))
         prev_total = sum((r['day']+r['night'] for r in previous), Decimal(0))
         days = Decimal(str((end-start).total_seconds())) / 86400
         comparison = ((day+night-prev_total) / prev_total * 100) if prev_total else None
         return Report([], (day+night)/days, comparison, meterId, start, end, day, night,
-                      sum((r['cost'] for r in rows), Decimal(0)).quantize(Decimal('.01')), rows)
+                      sum((r['cost'] for r in rows), Decimal(0)).quantize(Decimal('.01')), rows,
+                      previousTotal=prev_total)
 
 
 class TariffManagementUseCase:
@@ -303,6 +339,7 @@ class TariffManagementUseCase:
         self.session.require(Role.ADMINISTRATOR)
         c = self.requestRepo.db.connection
         with c:
+            c.execute('BEGIN IMMEDIATE')
             row = c.execute("SELECT * FROM requests WHERE id=? AND status='PENDING'", (requestId,)).fetchone()
             if row is None:
                 raise DomainError('Заявка уже рассмотрена или не найдена.')

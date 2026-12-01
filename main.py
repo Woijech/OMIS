@@ -35,17 +35,18 @@ def main():
             system.db.close()
 
     import uvicorn
-    import web.app as web_app
+    from web.app import create_app
 
-    web_app.DEMO = args.demo
-    web_app.DB = path
-    web_app.DEMO_DB = path
     if args.demo:
+        from energy_accounting.demo import seed_demo
+
         seed = Application(path)
-        seed.seedDemo()
-        seed.db.close()
+        try:
+            seed_demo(seed)
+        finally:
+            seed.db.close()
     print(f'ЭнергоУчёт: http://{args.host}:{args.port}')
-    uvicorn.run(web_app.app, host=args.host, port=args.port)
+    uvicorn.run(create_app(path), host=args.host, port=args.port)
     return 0
 
 

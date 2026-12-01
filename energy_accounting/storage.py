@@ -39,6 +39,11 @@ class Database:
         CREATE TABLE IF NOT EXISTS appliances (
           id INTEGER PRIMARY KEY, resident_id INTEGER NOT NULL REFERENCES users(id),
           name TEXT NOT NULL, power TEXT NOT NULL, energy_type TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS appliance_catalog (
+          id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, power TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS payments (
+          id INTEGER PRIMARY KEY, resident_id INTEGER NOT NULL REFERENCES users(id),
+          amount TEXT NOT NULL, paid_on TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS limits (
           id INTEGER PRIMARY KEY, resident_id INTEGER NOT NULL REFERENCES users(id),
           energy_type TEXT NOT NULL, value TEXT NOT NULL, UNIQUE(resident_id, energy_type));
@@ -220,6 +225,39 @@ class ApplianceRepository(IApplianceRepository):
     def delete(self, id, residentId):
         with self.db.connection:
             return self.db.connection.execute('DELETE FROM appliances WHERE id=? AND resident_id=?', (id, residentId)).rowcount == 1
+
+    def catalog(self):
+        return list(self.db.connection.execute('SELECT * FROM appliance_catalog ORDER BY name'))
+
+    def saveCatalogItem(self, id, name, power):
+        c = self.db.connection
+        try:
+            with c:
+                if id:
+                    return c.execute('UPDATE appliance_catalog SET name=?, power=? WHERE id=?',
+                                     (name, str(power), id)).rowcount == 1
+                c.execute('INSERT INTO appliance_catalog(name, power) VALUES (?,?)', (name, str(power)))
+                return True
+        except sqlite3.IntegrityError:
+            raise DomainError('Прибор с таким названием уже есть в справочнике.', ('name',)) from None
+
+    def deleteCatalogItem(self, id):
+        with self.db.connection:
+            return self.db.connection.execute('DELETE FROM appliance_catalog WHERE id=?', (id,)).rowcount == 1
+
+
+class PaymentRepository:
+    def __init__(self, db):
+        self.db = db
+
+    def history(self, residentId):
+        return list(self.db.connection.execute(
+            'SELECT * FROM payments WHERE resident_id=? ORDER BY paid_on DESC, id DESC', (residentId,)))
+
+    def save(self, residentId, amount, paidOn):
+        with self.db.connection:
+            self.db.connection.execute('INSERT INTO payments(resident_id, amount, paid_on) VALUES (?,?,?)',
+                                       (residentId, str(amount), paidOn.isoformat()))
 
 
 class LimitRepository:
